@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "reacquireStepMs": 33.3333333333,
+  "reacquireDurationMs": 900,
+  "bothMissingPauseMs": 250,
+  "oneMissingPauseMs": 600,
+  "staleInputMs": 150,
+  "resumeCombatGraceMs": 300
+}

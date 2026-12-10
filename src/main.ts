@@ -2,16 +2,19 @@ import { CombatArena } from './arena.js';
 import { CombatAudio } from './audio.js';
 import { PuppetDuelist, type DirectPuppetInput } from './fighter.js';
 import { TwoHandPuppetTracker } from './handTracker.js';
+import { fromDirectInput, toDirectInput, TrackingGate } from './inputContract.js';
 import type { AiDifficulty, TuningConfig, TwoHandPuppetFrame, Vec2 } from './types.js';
 
 // --- DOM ---
 const video = document.getElementById('webcam') as HTMLVideoElement;
 const canvas = document.getElementById('main-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { alpha: true })!;
+const stageWrapper = document.getElementById('stage-wrapper') as HTMLDivElement;
 
 const cameraOverlay = document.getElementById('camera-overlay') as HTMLDivElement;
 const cameraStatusMsg = document.getElementById('camera-status-msg') as HTMLDivElement;
 const cameraDot = document.getElementById('camera-dot') as HTMLSpanElement;
+const trackingPause = document.getElementById('tracking-pause') as HTMLDivElement;
 
 const btnRematch = document.getElementById('btn-rematch') as HTMLButtonElement;
 const btnCamera = document.getElementById('btn-camera') as HTMLButtonElement;
@@ -21,6 +24,11 @@ const btnAudio = document.getElementById('btn-audio') as HTMLButtonElement;
 const btnTuning = document.getElementById('btn-tuning') as HTMLButtonElement;
 const btnCloseTuning = document.getElementById('btn-close-tuning') as HTMLButtonElement;
 const tuningPanel = document.getElementById('tuning-panel') as HTMLElement;
+const controlsDialog = document.getElementById('controls-dialog') as HTMLDialogElement;
+const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
+const btnCloseHelp = document.getElementById('btn-close-help') as HTMLButtonElement;
+const btnGuideCamera = document.getElementById('btn-guide-camera') as HTMLButtonElement;
+const btnGuideKeyboard = document.getElementById('btn-guide-keyboard') as HTMLButtonElement;
 
 const selAi = document.getElementById('sel-ai') as HTMLSelectElement;
 const valAi = document.getElementById('val-ai') as HTMLElement;
@@ -33,6 +41,10 @@ const chkStrings = document.getElementById('chk-strings') as HTMLInputElement;
 const chkMirror = document.getElementById('chk-mirror') as HTMLInputElement;
 
 const dbgFps = document.getElementById('dbg-fps') as HTMLElement;
+const dbgFrameP95 = document.getElementById('dbg-frame-p95') as HTMLElement;
+const dbgTrackingFps = document.getElementById('dbg-tracking-fps') as HTMLElement;
+const dbgInferenceMs = document.getElementById('dbg-inference-ms') as HTMLElement;
+const dbgHands = document.getElementById('dbg-hands') as HTMLElement;
 const dbgSpeed = document.getElementById('dbg-speed') as HTMLElement;
 
 // --- Config ---
@@ -49,20 +61,26 @@ const config: TuningConfig = {
 
 const audio = new CombatAudio();
 const handTracker = new TwoHandPuppetTracker();
+const trackingGate = new TrackingGate();
 const arena = new CombatArena();
 
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+let keyboardModeActive = false;
 
 const getLayout = () => {
-  const camH = Math.round(viewH * 0.36);
-  const stageTopY = camH;
-  const stageH = viewH - camH;
+  const compact = viewW <= 700;
+  const camTop = compact ? 88 : keyboardModeActive ? 44 : 0;
+  const camH = keyboardModeActive ? 0 : compact
+    ? Math.round(Math.min(240, Math.max(180, viewH * 0.28)))
+    : Math.round(viewH * 0.36);
+  const stageTopY = camTop + camH;
+  const stageH = viewH - stageTopY;
   const groundY = stageTopY + stageH * 0.80;
   const arenaLeft = Math.max(60, viewW * 0.09);
   const arenaRight = Math.min(viewW - 60, viewW * 0.91);
-  return { camH, stageTopY, stageH, groundY, arenaLeft, arenaRight };
+  return { camTop, camH, stageTopY, stageH, groundY, arenaLeft, arenaRight };
 };
 
 const initLayout = getLayout();
@@ -99,6 +117,9 @@ function resizeCanvas(): void {
   canvas.style.width = `${viewW}px`;
   canvas.style.height = `${viewH}px`;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const { camTop, camH } = getLayout();
+  stageWrapper.style.setProperty('--camera-top', `${camTop}px`);
+  stageWrapper.style.setProperty('--camera-height', `${camH}px`);
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
@@ -125,6 +146,10 @@ function resetMatch(): void {
 // --- Camera (640x360 @ 30fps for fast 2-hand puppet tracking) ---
 async function startCamera(): Promise<void> {
   if (isCameraRunning) return;
+  trackingGate.reset('webcam');
+  keyboardModeActive = false;
+  cameraOverlay.classList.remove('hidden');
+  resizeCanvas();
   try {
     cameraStatusMsg.textContent = 'Đang mở Webcam (640x360)...';
     btnStartCamera.disabled = true;
@@ -153,7 +178,14 @@ async function startCamera(): Promise<void> {
     cameraStatusMsg.textContent = '';
   } catch (err) {
     console.error('Camera start failed:', err);
+    if (mediaStream) {
+      for (const track of mediaStream.getTracks()) track.stop();
+      mediaStream = null;
+    }
+    video.srcObject = null;
+    trackingGate.reset('keyboard');
     cameraStatusMsg.textContent = 'Không mở được Webcam. Bạn có thể chơi bằng Chuột + WASD.';
+    cameraOverlay.classList.remove('hidden');
   } finally {
     btnStartCamera.disabled = false;
   }
@@ -168,11 +200,13 @@ function stopCamera(): void {
   video.classList.remove('active');
   isCameraRunning = false;
   handTracker.reset();
+  trackingGate.reset('keyboard');
   cameraDot.classList.remove('live');
   btnCamera.textContent = 'BẬT CAMERA';
   btnCamera.classList.remove('active');
   btnCamera.classList.add('primary');
   cameraOverlay.classList.remove('hidden');
+  resizeCanvas();
 }
 
 // --- UI Events ---
@@ -182,7 +216,38 @@ btnCamera.addEventListener('click', () => {
   if (isCameraRunning) stopCamera();
   else void startCamera();
 });
-btnKeyboardMode.addEventListener('click', () => cameraOverlay.classList.add('hidden'));
+function enterKeyboardMode(): void {
+  if (isCameraRunning) stopCamera();
+  trackingGate.reset('keyboard');
+  keyboardModeActive = true;
+  cameraOverlay.classList.add('hidden');
+  resizeCanvas();
+}
+btnKeyboardMode.addEventListener('click', enterKeyboardMode);
+
+const guideStorageKey = 'kiem-roi-controls-seen-v1';
+function closeGuide(): void {
+  controlsDialog.close();
+}
+
+btnHelp.addEventListener('click', () => controlsDialog.showModal());
+btnCloseHelp.addEventListener('click', closeGuide);
+btnGuideCamera.addEventListener('click', () => {
+  closeGuide();
+  if (!isCameraRunning) void startCamera();
+});
+btnGuideKeyboard.addEventListener('click', () => {
+  closeGuide();
+  enterKeyboardMode();
+});
+controlsDialog.addEventListener('close', () => {
+  try { localStorage.setItem(guideStorageKey, '1'); } catch { /* Storage may be unavailable. */ }
+});
+try {
+  if (!localStorage.getItem(guideStorageKey)) controlsDialog.showModal();
+} catch {
+  controlsDialog.showModal();
+}
 
 btnAudio.addEventListener('click', () => {
   config.audioEnabled = !config.audioEnabled;
@@ -220,9 +285,12 @@ chkStrings.addEventListener('change', () => {
 chkMirror.addEventListener('change', () => {
   config.mirrorCamera = chkMirror.checked;
   video.classList.toggle('mirrored', config.mirrorCamera);
+  handTracker.reset();
+  if (isCameraRunning) trackingGate.reset('webcam');
 });
 
 window.addEventListener('keydown', (e) => {
+  if (controlsDialog.open) return;
   if (e.repeat) return;
   keysDown.add(e.code);
   if (e.code === 'KeyW' || e.code === 'ArrowUp') kbJump = true;
@@ -382,33 +450,43 @@ function triggerRoundEnd(winner: 'p1' | 'cpu'): void {
 
 // --- Main 60 FPS Loop ---
 let lastTime = performance.now();
-let fpsAccum = 0;
-let fpsFrames = 0;
-let fpsUpdateTimer = 0;
+let lastMetricsUpdate = 0;
+const renderSamples: Array<{ time: number; ms: number }> = [];
 
 function frame(now: number): void {
-  const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+  const waitingForPlayer = controlsDialog.open || !cameraOverlay.classList.contains('hidden');
+  const frameMs = now - lastTime;
+  const frameDt = Math.max(0, Math.min(frameMs / 1000, 0.05));
   lastTime = now;
   const timeSec = now / 1000;
 
-  fpsAccum += rawDt > 0 ? 1 / rawDt : 60;
-  fpsFrames++;
-  fpsUpdateTimer += rawDt;
-  if (fpsUpdateTimer >= 0.4) {
-    dbgFps.textContent = `${Math.round(fpsAccum / Math.max(1, fpsFrames))}`;
-    fpsAccum = 0;
-    fpsFrames = 0;
-    fpsUpdateTimer = 0;
+  if (waitingForPlayer || document.visibilityState !== 'visible' || frameMs > 250) {
+    renderSamples.length = 0;
+  } else if (frameMs > 0) {
+    renderSamples.push({ time: now, ms: frameMs });
+    while (renderSamples.length && now - renderSamples[0].time > 2000) renderSamples.shift();
+  }
+  if (now - lastMetricsUpdate >= 500) {
+    lastMetricsUpdate = now;
+    if (renderSamples.length >= 2) {
+      const intervals = renderSamples.map((sample) => sample.ms);
+      const totalMs = intervals.reduce((sum, interval) => sum + interval, 0);
+      const sorted = [...intervals].sort((a, b) => a - b);
+      dbgFps.textContent = `${Math.round((intervals.length * 1000) / totalMs)}`;
+      dbgFrameP95.textContent = `${sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1)} ms`;
+    } else {
+      dbgFps.textContent = '--';
+      dbgFrameP95.textContent = '--';
+    }
+    const tracking = handTracker.getDiagnostics(now);
+    dbgTrackingFps.dataset.backend = tracking.backend;
+    dbgTrackingFps.textContent = isCameraRunning ? tracking.inferenceFps.toFixed(1) : '--';
+    dbgInferenceMs.textContent = isCameraRunning && tracking.inferenceDurationMs !== null
+      ? `${tracking.inferenceDurationMs.toFixed(1)} ms` : '--';
+    dbgHands.textContent = isCameraRunning ? `${tracking.detectedHands}/2` : '--';
   }
 
-  let timeScale = 1;
-  if (slowMoTimer > 0) {
-    slowMoTimer = Math.max(0, slowMoTimer - rawDt);
-    timeScale = 0.25;
-  }
-  const simDt = rawDt * timeScale;
-
-  const { camH, stageTopY, groundY, arenaLeft, arenaRight } = getLayout();
+  const { camTop, camH, stageTopY, groundY, arenaLeft, arenaRight } = getLayout();
 
   // 1. 2-Hand Marionette Tracking
   const emptyFrame: TwoHandPuppetFrame = {
@@ -426,8 +504,26 @@ function frame(now: number): void {
   };
 
   const handFrame = isCameraRunning
-    ? handTracker.update(video, { x: 0, y: 0, w: viewW, h: camH }, rawDt, now, config)
+    ? handTracker.update(video, { x: 0, y: camTop, w: viewW, h: camH },
+      waitingForPlayer || trackingGate.isPaused() ? 0 : frameDt, now, config)
     : emptyFrame;
+  const trackingStatus = trackingGate.update(now, isCameraRunning ? handTracker.getObservation() : null);
+  const showTrackingPause = isCameraRunning && trackingStatus.paused && !waitingForPlayer &&
+    roundPhase !== 'match_over';
+  trackingPause.classList.toggle('hidden', !showTrackingPause);
+  if (showTrackingPause) {
+    const message = trackingStatus.phase === 'REACQUIRING'
+      ? 'Đã thấy hai tay. Giữ ổn định để tiếp tục trận.'
+      : 'Tạm dừng: đưa cả hai tay vào khung camera.';
+    if (trackingPause.textContent !== message) trackingPause.textContent = message;
+  }
+  const rawDt = waitingForPlayer || trackingStatus.paused ? 0 : frameDt;
+  let timeScale = 1;
+  if (slowMoTimer > 0) {
+    slowMoTimer = Math.max(0, slowMoTimer - rawDt);
+    timeScale = 0.25;
+  }
+  const simDt = rawDt * timeScale;
 
   if (!tuningPanel.classList.contains('hidden')) {
     dbgSpeed.textContent = `${Math.round(p1.tipSpeed)} px/s`;
@@ -472,16 +568,20 @@ function frame(now: number): void {
     mouseBladeAngle = Math.atan2(dy, dx);
   }
 
-  const canControl = roundPhase === 'fight';
-  const p1Input: DirectPuppetInput = canControl
+  const canControl = roundPhase === 'fight' && !trackingStatus.paused;
+  const p1Direct: DirectPuppetInput = canControl
     ? {
-        moveAxis: Math.abs(kbMove) > 0 ? kbMove : handFrame.bodyMoveAxis,
-        bodyElevation: kbCrouch ? 0.1 : handFrame.bodyElevation,
-        torsoLean: handFrame.torsoLean,
-        jump: kbJump || handFrame.jumpTriggered,
-        kick: kbKick || handFrame.leftKickTriggered,
-        swordTargetRel: handFrame.swordTargetRel ?? mouseSwordRel,
-        swordAngleWorld: handFrame.swordAngle ?? mouseBladeAngle,
+        moveAxis: Math.abs(kbMove) > 0 ? kbMove
+          : trackingStatus.bodyFresh ? handFrame.bodyMoveAxis : 0,
+        bodyElevation: kbCrouch ? 0.1
+          : trackingStatus.bodyFresh ? handFrame.bodyElevation : 0.52,
+        torsoLean: trackingStatus.bodyFresh ? handFrame.torsoLean : 0,
+        jump: !trackingStatus.justResumed && (kbJump ||
+          (trackingStatus.bodyFresh && handFrame.jumpTriggered)),
+        kick: !trackingStatus.justResumed && (kbKick ||
+          (trackingStatus.bodyFresh && handFrame.leftKickTriggered)),
+        swordTargetRel: trackingStatus.swordFresh ? handFrame.swordTargetRel ?? mouseSwordRel : null,
+        swordAngleWorld: trackingStatus.swordFresh ? handFrame.swordAngle ?? mouseBladeAngle : null,
       }
     : {
         moveAxis: 0,
@@ -492,13 +592,16 @@ function frame(now: number): void {
         swordTargetRel: null,
         swordAngleWorld: null,
       };
+  const p1Input = toDirectInput(fromDirectInput(
+    isCameraRunning ? 'webcam' : 'keyboard', now, p1Direct, isCameraRunning ? trackingStatus : null,
+  ));
 
   kbJump = false;
   kbKick = false;
 
   // 4. Simulation
-  if (!inHitStop) {
-    const cpuInput = canControl
+  if (!inHitStop && !trackingStatus.paused) {
+    const cpuDirect: DirectPuppetInput = canControl
       ? cpu.computeAIInput(p1, simDt, config.aiDifficulty)
       : {
           moveAxis: 0,
@@ -509,6 +612,7 @@ function frame(now: number): void {
           swordTargetRel: null,
           swordAngleWorld: null,
         };
+    const cpuInput = toDirectInput(fromDirectInput('ai', now, cpuDirect));
 
     const cbs = {
       onWhoosh: (pitch: number) => audio.playKatanaWhoosh(pitch),
@@ -518,7 +622,7 @@ function frame(now: number): void {
     p1.update(simDt, cpu, groundY, arenaLeft, arenaRight, p1Input, config.autoFace, cbs);
     cpu.update(simDt, p1, groundY, arenaLeft, arenaRight, cpuInput, true, cbs);
 
-    resolvePhysicalDuel();
+    if (!trackingStatus.combatSuppressed) resolvePhysicalDuel();
   }
 
   arena.update(simDt, viewW, stageTopY, groundY);
@@ -528,15 +632,15 @@ function frame(now: number): void {
 
   if (!isCameraRunning) {
     ctx.fillStyle = '#120c0d';
-    ctx.fillRect(0, 0, viewW, camH);
+    ctx.fillRect(0, 0, viewW, stageTopY);
   } else {
     ctx.fillStyle = 'rgba(16, 10, 11, 0.55)';
-    ctx.fillRect(0, camH - 22, viewW, 22);
+    ctx.fillRect(0, stageTopY - 22, viewW, 22);
     ctx.font = '700 10px "Be Vietnam Pro", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#d6c3a5';
-    ctx.fillText(handFrame.statusLabel, viewW * 0.5, camH - 11);
+    ctx.fillText(handFrame.statusLabel, viewW * 0.5, stageTopY - 11);
   }
 
   ctx.save();
@@ -576,7 +680,7 @@ function frame(now: number): void {
   ctx.restore();
 
   if (isCameraRunning) {
-    const camClip = { x: 0, y: 0, w: viewW, h: camH };
+    const camClip = { x: 0, y: camTop, w: viewW, h: camH };
     handTracker.drawControlZones(ctx, video, camClip, handFrame);
     if (config.showSkeleton) {
       if (handFrame.left) handTracker.drawSkeleton(ctx, handFrame.left, 'body', camClip);
@@ -585,8 +689,8 @@ function frame(now: number): void {
   }
 
   if (config.showStrings) {
-    cpu.drawMarionetteStrings(ctx, null, camH, timeSec);
-    p1.drawMarionetteStrings(ctx, isCameraRunning ? handFrame : null, camH, timeSec);
+    cpu.drawMarionetteStrings(ctx, null, stageTopY, timeSec);
+    p1.drawMarionetteStrings(ctx, isCameraRunning ? handFrame : null, stageTopY, timeSec);
   }
 
   requestAnimationFrame(frame);

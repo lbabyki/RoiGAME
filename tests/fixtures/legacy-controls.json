@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "stepMs": 16.6666666667,
+  "arena": { "left": 60, "right": 540, "groundY": 500 },
+  "cases": [
+    {
+      "id": "walk-right",
+      "startX": 200,
+      "opponentX": 450,
+      "durationMs": 500,
+      "events": [{ "atMs": 0, "moveAxis": 1 }]
+    },
+    {
+      "id": "walk-left",
+      "startX": 300,
+      "opponentX": 500,
+      "durationMs": 500,
+      "events": [{ "atMs": 0, "moveAxis": -1 }]
+    },
+    {
+      "id": "crouch-release",
+      "startX": 200,
+      "opponentX": 450,
+      "durationMs": 1000,
+      "events": [
+        { "atMs": 0, "bodyElevation": 0.05 },
+        { "atMs": 500, "bodyElevation": 0.52 }
+      ]
+    },
+    {
+      "id": "jump-once",
+      "startX": 200,
+      "opponentX": 450,
+      "durationMs": 1500,
+      "events": [
+        { "atMs": 0, "jump": true },
+        { "atMs": 16, "jump": false }
+      ]
+    },
+    {
+      "id": "right-boundary",
+      "startX": 510,
+      "opponentX": 200,
+      "durationMs": 800,
+      "events": [{ "atMs": 0, "moveAxis": 1 }]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { assignControlRoles, type HandObservation, type RoleHistory } from './inputContract.js';
 import type { TrackedPuppetHand, TuningConfig, TwoHandPuppetFrame, Vec2 } from './types.js';
 
 const HAND_CONNECTIONS: ReadonlyArray<[number, number]> = [
@@ -33,10 +34,23 @@ interface SmoothedSlot {
  */
 export class TwoHandPuppetTracker {
   private landmarker: HandLandmarker | null = null;
+  private worker: Worker | null = null;
+  private workerBusy = false;
+  private workerDisabled = false;
+  private workerErrors = 0;
+  private generation = 0;
+  private pendingMirror = true;
   private isInitializing = false;
   private isReady = false;
   private lastDetectMs = 0;
   private lastVideoTime = -1;
+  private inferenceTimes: number[] = [];
+  private lastInferenceDurationMs = 0;
+  private lastDetectedHands = 0;
+  private latestObservation: HandObservation | null = null;
+  private roleHistory: RoleHistory = {
+    bodyX: null, swordX: null, bodyLabel: null, swordLabel: null,
+  };
 
   private leftSlot: SmoothedSlot | null = null;
   private rightSlot: SmoothedSlot | null = null;
@@ -51,6 +65,11 @@ export class TwoHandPuppetTracker {
     this.isInitializing = true;
     try {
       onStatus?.('Đang tải bộ nhận diện 2 tay rối dây...');
+      if (!this.workerDisabled && await this.initWorker()) {
+        this.isReady = true;
+        onStatus?.('Đã sẵn sàng!');
+        return;
+      }
       const vision = await FilesetResolver.forVisionTasks(
         '/node_modules/@mediapipe/tasks-vision/wasm',
       );
@@ -89,12 +108,108 @@ export class TwoHandPuppetTracker {
   }
 
   public reset(): void {
+    this.generation++;
     this.leftSlot = null;
     this.rightSlot = null;
     this.lastVideoTime = -1;
     this.lastDetectMs = 0;
     this.wasLeftHigh = false;
     this.wasLeftFist = false;
+    this.inferenceTimes = [];
+    this.lastInferenceDurationMs = 0;
+    this.lastDetectedHands = 0;
+    this.latestObservation = null;
+    this.roleHistory = { bodyX: null, swordX: null, bodyLabel: null, swordLabel: null };
+  }
+
+  public getObservation(): HandObservation | null { return this.latestObservation; }
+
+  private async initWorker(): Promise<boolean> {
+    if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') return false;
+    let worker: Worker;
+    try {
+      worker = new Worker('/src/handLandmarker.worker.mjs', { type: 'classic' });
+    } catch { return false; }
+    this.worker = worker;
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ready: boolean): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        if (!ready) { worker.terminate(); if (this.worker === worker) this.worker = null; }
+        resolve(ready);
+      };
+      const timeout = setTimeout(() => finish(false), 30000);
+      worker.onerror = (event) => {
+        console.warn('Hand worker init/runtime error:', event.message);
+        if (!settled) finish(false);
+        else this.disableWorker();
+      };
+      worker.onmessage = (event: MessageEvent) => {
+        const data = event.data;
+        if (data.type === 'READY') { finish(true); return; }
+        if (data.type === 'INIT_ERROR') {
+          console.warn('Hand worker init failed:', data.message);
+          finish(false);
+          return;
+        }
+        if (settled) this.handleWorkerMessage(data);
+      };
+      worker.postMessage({ type: 'INIT' });
+    });
+  }
+
+  private disableWorker(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    this.workerBusy = false;
+    this.workerDisabled = true;
+    this.isReady = false;
+    this.reset();
+    void this.init().catch((error) => console.error('Main-thread tracker fallback failed:', error));
+  }
+
+  private handleWorkerMessage(data: {
+    type: string; generation: number; timestampMs: number; durationMs: number;
+    landmarks: NormalizedLandmark[][];
+    handedness: Array<Array<{ categoryName: string; score: number }>>;
+  }): void {
+    if (data.type !== 'RESULT' && data.type !== 'FRAME_ERROR') return;
+    this.workerBusy = false;
+    if (data.generation !== this.generation) return;
+    if (data.type === 'FRAME_ERROR') {
+      if (++this.workerErrors >= 3) this.disableWorker();
+      return;
+    }
+    this.workerErrors = 0;
+    this.lastInferenceDurationMs = data.durationMs;
+    this.recordInference(performance.now());
+    this.consumeResult(data.landmarks, data.handedness, data.timestampMs, this.pendingMirror);
+  }
+
+  private recordInference(nowMs: number): void {
+    this.inferenceTimes.push(nowMs);
+    while (this.inferenceTimes.length && nowMs - this.inferenceTimes[0] > 2000) this.inferenceTimes.shift();
+  }
+
+  public getDiagnostics(nowMs: number): {
+    inferenceFps: number;
+    inferenceDurationMs: number | null;
+    detectedHands: number;
+    backend: 'worker' | 'main' | 'none';
+  } {
+    const recent = this.inferenceTimes.filter((time) => nowMs - time <= 2000);
+    const inferenceFps = recent.length >= 2
+      ? ((recent.length - 1) * 1000) / (recent[recent.length - 1] - recent[0])
+      : 0;
+    const fresh = recent.length > 0 && nowMs - recent[recent.length - 1] <= 1000;
+    return {
+      inferenceFps: fresh ? inferenceFps : 0,
+      inferenceDurationMs: fresh ? this.lastInferenceDurationMs : null,
+      detectedHands: fresh ? this.lastDetectedHands : 0,
+      backend: this.worker ? 'worker' : this.landmarker ? 'main' : 'none',
+    };
   }
 
   public update(
@@ -108,47 +223,36 @@ export class TwoHandPuppetTracker {
     this.jumpCd = Math.max(0, this.jumpCd - dtMs);
     this.kickCd = Math.max(0, this.kickCd - dtMs);
 
-    // 30 Hz throttled MediaPipe inference for locked 60 FPS rendering
+    // At most one frame in flight; the worker keeps synchronous inference off the render thread.
     if (
-      this.landmarker &&
+      (this.worker || this.landmarker) &&
       nowMs - this.lastDetectMs >= 32 &&
       video.readyState >= 2 &&
       video.videoWidth > 0 &&
-      video.currentTime !== this.lastVideoTime
+      video.currentTime !== this.lastVideoTime &&
+      !this.workerBusy
     ) {
       this.lastDetectMs = nowMs;
       this.lastVideoTime = video.currentTime;
-
-      const result = this.landmarker.detectForVideo(video, nowMs);
-      const hands = result.landmarks ?? [];
-
-      const candidates = hands.map((lms: NormalizedLandmark[]) => {
-        const pts: Vec2[] = lms.map((lm) => ({
-          x: config.mirrorCamera ? 1 - lm.x : lm.x,
-          y: lm.y,
-        }));
-        const palmX = (pts[0].x + pts[9].x) * 0.5;
-        return { pts, palmX };
-      });
-
-      let rawLeft: Vec2[] | null = null;
-      let rawRight: Vec2[] | null = null;
-
-      if (candidates.length === 2) {
-        if (candidates[0].palmX <= candidates[1].palmX) {
-          rawLeft = candidates[0].pts;
-          rawRight = candidates[1].pts;
-        } else {
-          rawLeft = candidates[1].pts;
-          rawRight = candidates[0].pts;
-        }
-      } else if (candidates.length === 1) {
-        if (candidates[0].palmX < 0.5) rawLeft = candidates[0].pts;
-        else rawRight = candidates[0].pts;
+      if (this.worker) {
+        this.workerBusy = true;
+        this.pendingMirror = config.mirrorCamera;
+        const generation = this.generation;
+        void createImageBitmap(video).then((bitmap) => {
+          if (!this.worker || generation !== this.generation) {
+            bitmap.close();
+            this.workerBusy = false;
+            return;
+          }
+          this.worker.postMessage({ type: 'FRAME', bitmap, timestampMs: nowMs, generation }, [bitmap]);
+        }).catch(() => this.disableWorker());
+      } else if (this.landmarker) {
+        const inferenceStart = performance.now();
+        const result = this.landmarker.detectForVideo(video, nowMs);
+        this.lastInferenceDurationMs = performance.now() - inferenceStart;
+        this.recordInference(performance.now());
+        this.consumeResult(result.landmarks ?? [], result.handedness ?? result.handednesses ?? [], nowMs, config.mirrorCamera);
       }
-
-      if (rawLeft) this.leftSlot = this.feedRaw(this.leftSlot, rawLeft, nowMs);
-      if (rawRight) this.rightSlot = this.feedRaw(this.rightSlot, rawRight, nowMs);
     }
 
     this.leftSlot = this.stepSlot(this.leftSlot, dt, nowMs, config.smoothing);
@@ -264,6 +368,39 @@ export class TwoHandPuppetTracker {
       swordSwingSpeed,
       statusLabel,
     };
+  }
+
+  private consumeResult(
+    hands: NormalizedLandmark[][],
+    categories: Array<Array<{ categoryName: string; score: number }>>,
+    nowMs: number,
+    mirrorCamera: boolean,
+  ): void {
+    this.lastDetectedHands = hands.length;
+    const candidates = hands.flatMap((lms: NormalizedLandmark[], index: number) => {
+      if (lms.length < 21 || lms.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return [];
+      const pts: Vec2[] = lms.map((lm) => ({ x: mirrorCamera ? 1 - lm.x : lm.x, y: lm.y }));
+      const palmX = (pts[0].x + pts[9].x) * 0.5;
+      const category = categories[index]?.[0];
+      return [{ index, pts, palmX, handedness: category?.categoryName ?? null,
+        handednessScore: category?.score ?? 0 }];
+    });
+    const assignment = assignControlRoles(candidates, this.roleHistory);
+    const body = candidates.find((candidate) => candidate.index === assignment.bodyIndex);
+    const sword = candidates.find((candidate) => candidate.index === assignment.swordIndex);
+    this.latestObservation = {
+      timestampMs: nowMs, bodySeen: !!body, swordSeen: !!sword, ambiguous: assignment.ambiguous,
+    };
+    if (body) {
+      this.leftSlot = this.feedRaw(this.leftSlot, body.pts, nowMs);
+      this.roleHistory.bodyX = body.palmX;
+      if (body.handednessScore >= 0.75) this.roleHistory.bodyLabel = body.handedness;
+    }
+    if (sword) {
+      this.rightSlot = this.feedRaw(this.rightSlot, sword.pts, nowMs);
+      this.roleHistory.swordX = sword.palmX;
+      if (sword.handednessScore >= 0.75) this.roleHistory.swordLabel = sword.handedness;
+    }
   }
 
   private detectFist(pts: Vec2[]): boolean {
@@ -414,8 +551,8 @@ export class TwoHandPuppetTracker {
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(camRect.w * 0.5, 36);
-    ctx.lineTo(camRect.w * 0.5, camRect.h - 24);
+    ctx.moveTo(camRect.x + camRect.w * 0.5, camRect.y + 36);
+    ctx.lineTo(camRect.x + camRect.w * 0.5, camRect.y + camRect.h - 24);
     ctx.stroke();
     ctx.setLineDash([]);
 

@@ -29,9 +29,11 @@
         <div id="hud-top">
           <div class="brand-tag">
             <span class="brand-dot" id="camera-dot"></span>
-            <span class="brand-title">KIẾM RỐI · ĐIỀU KHIỂN KHỚP 2 TAY</span>
+            <span class="brand-title brand-title-full">KIẾM RỐI · ĐIỀU KHIỂN KHỚP 2 TAY</span>
+            <span class="brand-title brand-title-compact">KIẾM RỐI · ĐẤU KIẾM 2 TAY</span>
           </div>
           <div class="hud-actions">
+            <button id="btn-help" class="hud-btn" type="button" aria-haspopup="dialog" aria-controls="controls-dialog">HƯỚNG DẪN</button>
             <button id="btn-rematch" class="hud-btn" title="Đấu lại (Phím R)">ĐẤU LẠI</button>
             <button id="btn-camera" class="hud-btn primary" title="Bật / Tắt Camera">BẬT CAMERA</button>
             <button id="btn-audio" class="hud-btn" title="Bật / Tắt Âm thanh">ÂM THANH</button>
@@ -42,11 +44,8 @@
         <!-- Camera Prompt Overlay -->
         <div id="camera-overlay">
           <div class="camera-prompt-card">
-            <h2>Điều khiển trực tiếp khớp võ sĩ bằng 2 bàn tay</h2>
-            <p>
-              <strong>Vòng Trái (Thân &amp; Chân):</strong> Đưa tay Trái/Phải để tiến lùi · Lên cao để nhảy · Xuống thấp để cúi né · Nắm tay để đá.<br />
-              <strong>Vòng Phải (Tay Kiếm):</strong> Đưa tay theo hướng muốn chém · Vung nhanh để chém ngọt · Giữ yên giữa vòng để chắn/gạt kiếm!
-            </p>
+            <h2>Chọn cách điều khiển</h2>
+            <p>Dùng webcam với hai tay hoặc chơi bằng chuột và bàn phím. Mở <strong>HƯỚNG DẪN</strong> để xem các thao tác.</p>
             <div class="prompt-buttons">
               <button id="btn-start-camera" class="cta-btn">BẬT CAMERA</button>
               <button id="btn-keyboard-mode" class="ghost-btn">CHƠI BẰNG CHUỘT + WASD</button>
@@ -54,6 +53,8 @@
             <div id="camera-status-msg" class="status-msg"></div>
           </div>
         </div>
+
+        <div id="tracking-pause" class="hidden" role="status" aria-live="polite"></div>
 
         <!-- Collapsible Tuning Panel -->
         <aside id="tuning-panel" class="hidden" aria-label="Bảng tinh chỉnh">
@@ -113,7 +114,11 @@
             </div>
 
             <div class="debug-metrics">
-              <div class="metric"><span>FPS</span><strong id="dbg-fps">--</strong></div>
+              <div class="metric"><span>RENDER FPS</span><strong id="dbg-fps">--</strong></div>
+              <div class="metric"><span>P95 FRAME</span><strong id="dbg-frame-p95">--</strong></div>
+              <div class="metric"><span>TRACK FPS</span><strong id="dbg-tracking-fps">--</strong></div>
+              <div class="metric"><span>INFERENCE</span><strong id="dbg-inference-ms">--</strong></div>
+              <div class="metric"><span>TAY THẤY</span><strong id="dbg-hands">--</strong></div>
               <div class="metric"><span>TỐC ĐỘ KIẾM</span><strong id="dbg-speed">0</strong></div>
             </div>
 
@@ -125,6 +130,38 @@
           </div>
         </aside>
       </div>
+      <dialog id="controls-dialog" aria-labelledby="controls-title" aria-describedby="controls-intro">
+        <div class="guide-header">
+          <div>
+            <span class="guide-eyebrow">KIẾM RỐI · BẮT ĐẦU</span>
+            <h2 id="controls-title">Hướng dẫn điều khiển</h2>
+          </div>
+          <button id="btn-close-help" class="guide-close" type="button" aria-label="Đóng hướng dẫn">✕</button>
+        </div>
+        <p id="controls-intro" class="guide-intro">Chọn cách chơi phù hợp. Đối thủ sẽ bắt đầu khi bạn đóng hướng dẫn.</p>
+        <div class="guide-modes">
+          <section class="guide-mode" aria-labelledby="guide-camera-title">
+            <h3 id="guide-camera-title">01 · Webcam và hai tay</h3>
+            <p>Đặt hai tay trong hai vòng hiển thị trên camera.</p>
+            <ul>
+              <li><strong>Tay trái · Thân và chân:</strong> đưa trái/phải để di chuyển; giơ cao để nhảy; hạ thấp để cúi né; nắm tay để đá.</li>
+              <li><strong>Tay phải · Kiếm:</strong> đưa tay để hướng kiếm; vung nhanh để chém; giữ yên ở giữa vòng để chắn và gạt kiếm.</li>
+            </ul>
+            <button id="btn-guide-camera" class="cta-btn" type="button">BẬT CAMERA ĐỂ CHƠI</button>
+          </section>
+          <section class="guide-mode" aria-labelledby="guide-keyboard-title">
+            <h3 id="guide-keyboard-title">02 · Chuột và bàn phím</h3>
+            <p>Chơi ngay mà không cần camera.</p>
+            <ul>
+              <li><strong>A / D</strong> hoặc <strong>← / →</strong>: di chuyển</li>
+              <li><strong>W</strong> hoặc <strong>↑</strong>: nhảy · <strong>S</strong> hoặc <strong>↓</strong>: cúi né</li>
+              <li><strong>Di chuột:</strong> hướng và vung kiếm</li>
+              <li><strong>Space:</strong> đá · <strong>R:</strong> đấu lại</li>
+            </ul>
+            <button id="btn-guide-keyboard" class="ghost-btn" type="button">CHƠI BẰNG CHUỘT + WASD</button>
+          </section>
+        </div>
+      </dialog>
     </div>
     <script type="module" src="/dist/main.js"></script>
   </body>

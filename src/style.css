@@ -32,13 +32,13 @@ body,
   overflow: hidden;
 }
 
-/* Sleek 36% top webcam strip -> gives 64% cinematic height to the fighting arena */
+/* Keep the video aligned with the camera region calculated for the canvas. */
 #webcam {
   position: absolute;
-  top: 0;
+  top: var(--camera-top, 0px);
   left: 0;
   width: 100%;
-  height: 36%;
+  height: var(--camera-height, 36%);
   object-fit: cover;
   background: #120c0d;
   opacity: 0;
@@ -104,6 +104,10 @@ body,
   color: var(--bronze);
 }
 
+.brand-title-compact {
+  display: none;
+}
+
 .hud-actions {
   pointer-events: auto;
   display: flex;
@@ -144,10 +148,10 @@ body,
 
 #camera-overlay {
   position: absolute;
-  top: 0;
+  top: var(--camera-top, 0px);
   left: 0;
   width: 100%;
-  height: 36%;
+  height: var(--camera-height, 36%);
   z-index: 6;
   display: flex;
   align-items: center;
@@ -161,6 +165,26 @@ body,
   visibility: hidden;
   pointer-events: none;
 }
+
+#tracking-pause {
+  position: absolute;
+  top: 55%;
+  left: 50%;
+  z-index: 8;
+  width: min(420px, calc(100% - 32px));
+  transform: translate(-50%, -50%);
+  padding: 16px 20px;
+  border: 1px solid var(--bronze);
+  background: rgba(18, 12, 13, 0.94);
+  color: var(--parchment);
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+#tracking-pause.hidden { display: none; }
 
 .camera-prompt-card {
   max-width: 540px;
@@ -334,7 +358,7 @@ body,
 
 .debug-metrics {
   display: grid;
-  grid-template-columns: 70px 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   padding: 7px 8px;
   background: rgba(255, 255, 255, 0.03);
@@ -369,4 +393,191 @@ body,
   color: var(--bronze);
   padding: 1px 4px;
   font-size: 10.5px;
+}
+
+#controls-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(720px, calc(100dvh - 32px));
+  margin: auto;
+  padding: 24px;
+  overflow-y: auto;
+  border: 1px solid var(--bronze);
+  border-radius: 6px;
+  background: #1a1112;
+  color: var(--parchment);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+  font-family: inherit;
+  user-select: text;
+}
+
+#controls-dialog::backdrop {
+  background: rgba(8, 5, 6, 0.78);
+}
+
+.guide-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.guide-eyebrow {
+  color: var(--bronze);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.guide-header h2 {
+  margin-top: 5px;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(24px, 4vw, 34px);
+  line-height: 1.2;
+}
+
+.guide-close {
+  flex: 0 0 36px;
+  height: 36px;
+  border: 1px solid var(--bronze-dim);
+  background: transparent;
+  color: var(--parchment);
+  cursor: pointer;
+}
+
+.guide-intro {
+  margin: 12px 0 20px;
+  color: rgba(232, 220, 198, 0.78);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.guide-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.guide-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 18px;
+  border: 1px solid var(--bronze-dim);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.guide-mode h3 {
+  color: var(--bronze);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.guide-mode p,
+.guide-mode li {
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.guide-mode p {
+  margin-top: 7px;
+  color: rgba(232, 220, 198, 0.75);
+}
+
+.guide-mode ul {
+  padding-left: 18px;
+  margin: 12px 0 20px;
+}
+
+.guide-mode li + li {
+  margin-top: 7px;
+}
+
+.guide-mode button {
+  width: 100%;
+  min-height: 42px;
+  margin-top: auto;
+  white-space: normal;
+}
+
+@media (max-width: 700px) {
+  .guide-modes { grid-template-columns: 1fr; }
+  #controls-dialog { padding: 18px; }
+
+  #hud-top {
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 88px;
+    padding: 7px 10px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    background: rgba(16, 10, 11, 0.97);
+    border-bottom: 1px solid var(--bronze-dim);
+  }
+
+  .brand-tag {
+    min-height: 23px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .brand-title {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+
+  .brand-title-full { display: none; }
+  .brand-title-compact { display: inline; }
+
+  .hud-actions {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .hud-btn {
+    min-width: 0;
+    min-height: 42px;
+    padding: 4px 2px;
+    font-size: 10px;
+    letter-spacing: 0;
+    line-height: 1.2;
+    overflow-wrap: normal;
+  }
+
+  #camera-overlay {
+    top: 88px;
+    height: calc(100% - 88px);
+    padding: 16px;
+    background: rgba(10, 6, 7, 0.68);
+  }
+
+  .camera-prompt-card {
+    max-width: 420px;
+    padding: 20px;
+  }
+
+  #tuning-panel {
+    top: 94px;
+    right: 10px;
+    width: min(320px, calc(100vw - 20px));
+    max-height: calc(100% - 104px);
+  }
+
+  .guide-mode p,
+  .guide-mode li {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 420px) {
+  .prompt-buttons {
+    flex-direction: column;
+  }
+
+  .prompt-buttons button {
+    min-height: 40px;
+  }
 }
