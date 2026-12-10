@@ -1,0 +1,372 @@
+:root {
+  --ink-bg: #100b0c;
+  --panel-bg: rgba(18, 12, 13, 0.94);
+  --bronze: #c7a268;
+  --bronze-dim: rgba(199, 162, 104, 0.35);
+  --crimson: #8f2422;
+  --parchment: #e8dcc6;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink-bg);
+  color: var(--parchment);
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
+
+#stage-wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Sleek 36% top webcam strip -> gives 64% cinematic height to the fighting arena */
+#webcam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 36%;
+  object-fit: cover;
+  background: #120c0d;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  z-index: 1;
+}
+
+#webcam.active {
+  opacity: 1;
+}
+
+#webcam.mirrored {
+  transform: scaleX(-1);
+}
+
+#main-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  display: block;
+}
+
+#hud-top {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.brand-tag {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: rgba(16, 10, 11, 0.84);
+  border: 1px solid var(--bronze-dim);
+  border-radius: 2px;
+}
+
+.brand-dot {
+  width: 7px;
+  height: 7px;
+  background: #6e635a;
+}
+
+.brand-dot.live {
+  background: #d6b06b;
+}
+
+.brand-title {
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--bronze);
+}
+
+.hud-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-btn {
+  border: 1px solid var(--bronze-dim);
+  background: rgba(16, 10, 11, 0.84);
+  color: var(--parchment);
+  padding: 5px 11px;
+  border-radius: 2px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.hud-btn:hover {
+  background: rgba(44, 24, 24, 0.92);
+  border-color: var(--bronze);
+}
+
+.hud-btn.primary {
+  background: var(--crimson);
+  border-color: var(--bronze);
+  color: #f6ebd4;
+}
+
+.hud-btn.active {
+  background: rgba(199, 162, 104, 0.22);
+  border-color: var(--bronze);
+  color: var(--bronze);
+}
+
+#camera-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 36%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 38px 16px 12px;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+#camera-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.camera-prompt-card {
+  max-width: 540px;
+  width: 100%;
+  text-align: center;
+  padding: 16px 22px;
+  background: var(--panel-bg);
+  border: 1px solid var(--bronze-dim);
+  border-radius: 3px;
+}
+
+.camera-prompt-card h2 {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--bronze);
+  margin-bottom: 6px;
+  letter-spacing: 0.03em;
+}
+
+.camera-prompt-card p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(232, 220, 198, 0.82);
+  margin-bottom: 12px;
+}
+
+.prompt-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.cta-btn {
+  border: 1px solid var(--bronze);
+  background: var(--crimson);
+  color: #f6ebd4;
+  padding: 7px 18px;
+  border-radius: 2px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.cta-btn:hover {
+  background: #a82b27;
+}
+
+.ghost-btn {
+  border: 1px solid var(--bronze-dim);
+  background: transparent;
+  color: var(--parchment);
+  padding: 7px 16px;
+  border-radius: 2px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.ghost-btn:hover {
+  border-color: var(--bronze);
+  background: rgba(199, 162, 104, 0.12);
+}
+
+.status-msg {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--bronze);
+  min-height: 14px;
+}
+
+#tuning-panel {
+  position: absolute;
+  top: 46px;
+  right: 14px;
+  width: 276px;
+  max-height: calc(100% - 60px);
+  overflow-y: auto;
+  z-index: 12;
+  background: var(--panel-bg);
+  border: 1px solid var(--bronze-dim);
+  border-radius: 3px;
+}
+
+#tuning-panel.hidden {
+  display: none;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bronze-dim);
+}
+
+.panel-header h3 {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--bronze);
+}
+
+.icon-close {
+  background: transparent;
+  border: none;
+  color: rgba(232, 220, 198, 0.7);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.panel-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.control-group label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+
+.control-group label strong {
+  color: var(--bronze);
+}
+
+.control-group input[type='range'] {
+  width: 100%;
+  accent-color: var(--bronze);
+  cursor: pointer;
+}
+
+.panel-select {
+  width: 100%;
+  padding: 5px 8px;
+  background: #1a1112;
+  border: 1px solid var(--bronze-dim);
+  color: var(--parchment);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+}
+
+.switch-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.switch-label input {
+  accent-color: var(--bronze);
+}
+
+.debug-metrics {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 6px;
+  padding: 7px 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--bronze-dim);
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  font-size: 10px;
+}
+
+.metric span {
+  color: rgba(232, 220, 198, 0.52);
+}
+
+.metric strong {
+  color: var(--bronze);
+  font-size: 11.5px;
+}
+
+.keyboard-hint {
+  font-size: 11px;
+  line-height: 1.55;
+  color: rgba(232, 220, 198, 0.72);
+  padding-top: 6px;
+  border-top: 1px solid var(--bronze-dim);
+}
+
+.keyboard-hint code {
+  background: rgba(199, 162, 104, 0.16);
+  color: var(--bronze);
+  padding: 1px 4px;
+  font-size: 10.5px;
+}

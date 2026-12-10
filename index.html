@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kiếm Rối · Đấu Kiếm 2 Tay Trực Tiếp</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "@mediapipe/tasks-vision": "/node_modules/@mediapipe/tasks-vision/vision_bundle.mjs"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage-wrapper">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="main-canvas"></canvas>
+
+        <!-- Minimalist Top Bar -->
+        <div id="hud-top">
+          <div class="brand-tag">
+            <span class="brand-dot" id="camera-dot"></span>
+            <span class="brand-title">KIẾM RỐI · ĐIỀU KHIỂN KHỚP 2 TAY</span>
+          </div>
+          <div class="hud-actions">
+            <button id="btn-rematch" class="hud-btn" title="Đấu lại (Phím R)">ĐẤU LẠI</button>
+            <button id="btn-camera" class="hud-btn primary" title="Bật / Tắt Camera">BẬT CAMERA</button>
+            <button id="btn-audio" class="hud-btn" title="Bật / Tắt Âm thanh">ÂM THANH</button>
+            <button id="btn-tuning" class="hud-btn" title="Tinh chỉnh độ nhạy">TINH CHỈNH</button>
+          </div>
+        </div>
+
+        <!-- Camera Prompt Overlay -->
+        <div id="camera-overlay">
+          <div class="camera-prompt-card">
+            <h2>Điều khiển trực tiếp khớp võ sĩ bằng 2 bàn tay</h2>
+            <p>
+              <strong>Vòng Trái (Thân &amp; Chân):</strong> Đưa tay Trái/Phải để tiến lùi · Lên cao để nhảy · Xuống thấp để cúi né · Nắm tay để đá.<br />
+              <strong>Vòng Phải (Tay Kiếm):</strong> Đưa tay theo hướng muốn chém · Vung nhanh để chém ngọt · Giữ yên giữa vòng để chắn/gạt kiếm!
+            </p>
+            <div class="prompt-buttons">
+              <button id="btn-start-camera" class="cta-btn">BẬT CAMERA</button>
+              <button id="btn-keyboard-mode" class="ghost-btn">CHƠI BẰNG CHUỘT + WASD</button>
+            </div>
+            <div id="camera-status-msg" class="status-msg"></div>
+          </div>
+        </div>
+
+        <!-- Collapsible Tuning Panel -->
+        <aside id="tuning-panel" class="hidden" aria-label="Bảng tinh chỉnh">
+          <div class="panel-header">
+            <h3>TINH CHỈNH RỐI DÂY</h3>
+            <button id="btn-close-tuning" class="icon-close" aria-label="Đóng">✕</button>
+          </div>
+
+          <div class="panel-body">
+            <div class="control-group">
+              <label>
+                <span>Độ khó đối thủ</span>
+                <strong id="val-ai">Vừa</strong>
+              </label>
+              <select id="sel-ai" class="panel-select">
+                <option value="easy">Dễ</option>
+                <option value="normal" selected>Vừa</option>
+                <option value="hard">Khó</option>
+              </select>
+            </div>
+
+            <div class="control-group">
+              <label>
+                <span>Độ nhạy chém kiếm</span>
+                <strong id="val-swing">1.15</strong>
+              </label>
+              <input id="inp-swing" type="range" min="0.65" max="1.80" step="0.05" value="1.15" />
+            </div>
+
+            <div class="control-group">
+              <label>
+                <span>Độ nhạy bám khớp tay</span>
+                <strong id="val-smoothing">0.34</strong>
+              </label>
+              <input id="inp-smoothing" type="range" min="0.14" max="0.65" step="0.02" value="0.34" />
+            </div>
+
+            <div class="toggle-row">
+              <label class="switch-label">
+                <input id="chk-skeleton" type="checkbox" checked />
+                <span>Hiện khung xương 2 tay</span>
+              </label>
+            </div>
+
+            <div class="toggle-row">
+              <label class="switch-label">
+                <input id="chk-strings" type="checkbox" checked />
+                <span>Hiện dây rối nối khớp</span>
+              </label>
+            </div>
+
+            <div class="toggle-row">
+              <label class="switch-label">
+                <input id="chk-mirror" type="checkbox" checked />
+                <span>Lật gương Camera</span>
+              </label>
+            </div>
+
+            <div class="debug-metrics">
+              <div class="metric"><span>FPS</span><strong id="dbg-fps">--</strong></div>
+              <div class="metric"><span>TỐC ĐỘ KIẾM</span><strong id="dbg-speed">0</strong></div>
+            </div>
+
+            <div class="keyboard-hint">
+              <strong>Chuột + Bàn phím dự phòng:</strong><br />
+              <code>A/D</code> Tiến/Lùi · <code>W</code> Nhảy · <code>S</code> Cúi né<br />
+              <code>Di chuột</code> Kéo tay &amp; vung kiếm trực tiếp · <code>Space</code> Đá · <code>R</code> Đấu lại
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+    <script type="module" src="/dist/main.js"></script>
+  </body>
+</html>
